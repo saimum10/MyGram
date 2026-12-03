@@ -6334,7 +6334,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 Utilities.stageQueue.cancelRunnable(currentDeleteTaskRunnable);
             }
             currentDeleteTaskRunnable = null;
-            LongSparseArray<ArrayList<Integer>> task = currentDeletingTaskMids != null ? currentDeletingTaskMids.clone() : null;
+            LongSparseArray<ArrayList<Integer>> taskAll = currentDeletingTaskMids != null ? currentDeletingTaskMids.clone() : null;
+            // CUSTOM: received self-destruct messages are kept; taskAll is still used below to clear the finished tasks
+            LongSparseArray<ArrayList<Integer>> task = CustomHistory.excludeKept(currentAccount, taskAll);
             LongSparseArray<ArrayList<Integer>> taskMedia = currentDeletingTaskMediaMids != null ? currentDeletingTaskMediaMids.clone() : null;
             AndroidUtilities.runOnUIThread(() -> {
                 if (task != null) {
@@ -6363,7 +6365,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
                 Utilities.stageQueue.postRunnable(() -> {
-                    getNewDeleteTask(task, taskMedia);
+                    getNewDeleteTask(taskAll, taskMedia);
                     currentDeletingTaskTime = 0;
                     currentDeletingTaskMids = null;
                     currentDeletingTaskMediaMids = null;
@@ -15701,7 +15703,18 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {
+    protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> originalIds, long channelId) {
+        // CUSTOM: Anti-Unsend. Work on a copy: the caller's list is shared with NotificationsController.
+        final ArrayList<Integer> idsCopy = new ArrayList<>(originalIds);
+        getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            CustomHistory.retainUnsent(currentAccount, dialogId, idsCopy);
+            if (!idsCopy.isEmpty()) {
+                deleteMessagesByPushInternal(dialogId, idsCopy, channelId);
+            }
+        });
+    }
+
+    private void deleteMessagesByPushInternal(long dialogId, ArrayList<Integer> ids, long channelId) {
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
             AndroidUtilities.runOnUIThread(() -> {
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, ids, channelId, false);
@@ -17640,6 +17653,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     message.attachPath = "";
                 }
 
+                CustomHistory.captureEdit(currentAccount, message); // CUSTOM: Edit History
                 ImageLoader.saveMessageThumbs(message);
                 AndroidUtilities.runOnUIThread(() -> {
                     getSendMessagesHelper().onMessageEdited(message);
@@ -19210,6 +19224,7 @@ public class MessagesController extends BaseController implements NotificationCe
         LongSparseIntArray markAsReadMessagesOutboxFinal = markAsReadMessagesOutbox;
         LongSparseArray<ArrayList<Integer>> markContentAsReadMessagesFinal = markContentAsReadMessages;
         SparseIntArray markAsReadEncryptedFinal = markAsReadEncrypted;
+        CustomHistory.retainUnsent(currentAccount, deletedMessages); // CUSTOM: Anti-Unsend (server-originated deletes only)
         LongSparseArray<ArrayList<Integer>> deletedMessagesFinal = deletedMessages;
         LongSparseArray<ArrayList<Integer>> deletedQuickRepliesMessagesFinal = deletedQuickReplyMessages;
         LongSparseArray<ArrayList<Integer>> scheduledDeletedMessagesFinal = scheduledDeletedMessages;

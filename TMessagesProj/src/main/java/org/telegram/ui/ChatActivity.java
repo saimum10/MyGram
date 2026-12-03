@@ -142,6 +142,7 @@ import androidx.viewpager.widget.ViewPager;
 import com.google.zxing.common.detector.MathUtils;
 
 import org.telegram.PhoneFormat.PhoneFormat;
+import org.telegram.messenger.CustomHistory;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AppGlobalConfig;
@@ -2973,6 +2974,7 @@ public class ChatActivity extends BaseFragment implements
             .add(NotificationCenter.voiceTranscriptionUpdate)
             .add(NotificationCenter.animatedEmojiDocumentLoaded)
             .add(NotificationCenter.replaceMessagesObjects)
+            .add(NotificationCenter.customHistoryChanged) // CUSTOM
             .add(NotificationCenter.notificationsSettingsUpdated)
             .add(NotificationCenter.replyMessagesDidLoad)
             .add(NotificationCenter.didReceivedWebpages)
@@ -15549,11 +15551,17 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void showFieldPanelForReply(MessageObject messageObjectToReply) {
+        if (CustomHistory.isUnsent(messageObjectToReply)) { // CUSTOM: retained message cannot be replied to
+            return;
+        }
         showFieldPanel(true, messageObjectToReply, null, null, null, true, 0, null, false, 0, true);
     }
 
     private Runnable onHideFieldPanelRunnable;
     public void showFieldPanelForReplyQuote(MessageObject messageObjectToReply, ReplyQuote quote) {
+        if (CustomHistory.isUnsent(messageObjectToReply)) { // CUSTOM
+            return;
+        }
         showFieldPanel(true, messageObjectToReply, null, null, null, true, 0, quote, false, 0, true);
     }
 
@@ -24690,6 +24698,11 @@ public class ChatActivity extends BaseFragment implements
             doOnIdle(() -> {
                 replaceMessageObjects(messageObjects, loadIndex, false);
             });
+        } else if (id == NotificationCenter.customHistoryChanged) { // CUSTOM: Anti-Unsend
+            long did = (long) args[0];
+            if (did == dialog_id || did == mergeDialogId) {
+                updateVisibleRows();
+            }
         } else if (id == NotificationCenter.notificationsSettingsUpdated) {
             updateTitleIcons();
             if (ChatObject.isChannel(currentChat) || UserObject.isReplyUser(currentUser) || currentUser != null && currentUser.id == UserObject.VERIFY) {
@@ -32569,6 +32582,17 @@ public class ChatActivity extends BaseFragment implements
                 selectedObject = message;
                 selectedObjectGroup = groupedMessages;
                 fillMessageMenu(primaryMessage, icons, items, options);
+                if (CustomHistory.isUnsent(selectedObject)) { // CUSTOM: Anti-Unsend
+                    for (int i = 0; i < options.size(); ++i) {
+                        final int customOption = options.get(i);
+                        if (customOption == OPTION_REPLY || customOption == OPTION_FORWARD || customOption == OPTION_SHARE) {
+                            options.remove(i);
+                            items.remove(i);
+                            icons.remove(i);
+                            i--;
+                        }
+                    }
+                }
             }
 
             if (selectedObject != null && selectedObject.isHiddenSensitive() && !selectedObject.isMediaSpoilersRevealed) {
@@ -34843,7 +34867,7 @@ public class ChatActivity extends BaseFragment implements
         } else if (messageObject.caption != null) {
             str.append(messageObject.caption);
         } else {
-            str.append(messageObject.messageText);
+            str.append(CustomHistory.stripEditHistory(messageObject.messageText)); // CUSTOM
         }
         return str;
     }

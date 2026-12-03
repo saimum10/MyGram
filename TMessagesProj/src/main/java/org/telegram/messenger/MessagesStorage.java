@@ -416,6 +416,7 @@ public class MessagesStorage extends BaseController {
         loadDialogFilters();
         loadUnreadMessages();
         loadPendingTasks();
+        CustomHistory.init(currentAccount, database); // CUSTOM
         try {
             openSync.countDown();
         } catch (Throwable ignore) {
@@ -5541,7 +5542,11 @@ public class MessagesStorage extends BaseController {
                 ArrayList<Pair<Long, Integer>> idsToDelete = new ArrayList<>();
                 ArrayList<TLRPC.Message> messages = new ArrayList<>();
                 ArrayList<TLRPC.Message> changedSavedMessages = null;
-                cursor = database.queryFinalized(String.format(Locale.US, "SELECT data, mid, date, uid, custom_params FROM messages_v2 WHERE mid IN (%s) AND uid = %d", TextUtils.join(",", mids), dialogId));
+                final ArrayList<Integer> emptyMids = CustomHistory.excludeKept(currentAccount, dialogId, mids); // CUSTOM: keep received self-destruct / view-once media
+                if (emptyMids.isEmpty()) {
+                    return;
+                }
+                cursor = database.queryFinalized(String.format(Locale.US, "SELECT data, mid, date, uid, custom_params FROM messages_v2 WHERE mid IN (%s) AND uid = %d", TextUtils.join(",", emptyMids), dialogId));
                 while (cursor.next()) {
                     NativeByteBuffer data = cursor.byteBufferValue(0);
                     if (data != null) {
